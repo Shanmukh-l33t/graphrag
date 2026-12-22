@@ -12,12 +12,22 @@ from graphrag_cache.cache import Cache
 class MemoryCache(Cache):
     """In memory cache class definition."""
 
-    _cache: dict[str, Any]
-    _name: str
+    _cache: dict[tuple[str, str], Any]
+    _namespace: str
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        namespace: str = "",
+        cache: dict[tuple[str, str], Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
         """Init method definition."""
-        self._cache = {}
+        self._namespace = namespace
+        self._cache = {} if cache is None else cache
+
+    def _key(self, key: str) -> tuple[str, str]:
+        return (self._namespace, key)
 
     async def get(self, key: str) -> Any:
         """Get the value for the given key.
@@ -30,14 +40,14 @@ class MemoryCache(Cache):
         -------
             - output - The value for the given key.
         """
-        return self._cache.get(key)
+        return self._cache.get(self._key(key))
 
     async def get_many(self, keys: Sequence[str]) -> dict[str, Any]:
         """Return existing cache values keyed by cache key."""
         return {
             key: value
             for key in dict.fromkeys(keys)
-            if (value := self._cache.get(key)) is not None
+            if (value := self._cache.get(self._key(key))) is not None
         }
 
     async def set(self, key: str, value: Any, debug_data: dict | None = None) -> None:
@@ -47,7 +57,7 @@ class MemoryCache(Cache):
             - key - The key to set the value for.
             - value - The value to set.
         """
-        self._cache[key] = value
+        self._cache[self._key(key)] = value
 
     async def has(self, key: str) -> bool:
         """Return True if the given key exists in the storage.
@@ -59,7 +69,7 @@ class MemoryCache(Cache):
         -------
             - output - True if the key exists in the storage, False otherwise.
         """
-        return key in self._cache
+        return self._key(key) in self._cache
 
     async def delete(self, key: str) -> None:
         """Delete the given key from the storage.
@@ -67,12 +77,14 @@ class MemoryCache(Cache):
         Args:
             - key - The key to delete.
         """
-        del self._cache[key]
+        del self._cache[self._key(key)]
 
     async def clear(self) -> None:
         """Clear the storage."""
-        self._cache.clear()
+        for key in [key for key in self._cache if key[0] == self._namespace]:
+            del self._cache[key]
 
     def child(self, name: str) -> "Cache":
         """Create a sub cache with the given name."""
-        return MemoryCache()
+        namespace = f"{self._namespace}/{name}" if self._namespace else name
+        return MemoryCache(namespace=namespace, cache=self._cache)
